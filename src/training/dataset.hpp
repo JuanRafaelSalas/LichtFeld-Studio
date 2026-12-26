@@ -93,6 +93,19 @@ namespace lfs::training {
         std::condition_variable cv_;
     };
 
+    /// Opt-in (SERV_PHOTO_FOCUS): per-photo loss shared by the trainer and the samplers.
+    /// With mix > 0 each epoch draws photos with replacement, a share mix of them in proportion
+    /// to their recent loss, so photos the model still renders badly come back sooner.
+    struct PhotoFocus {
+        std::mutex m;
+        std::vector<float> loss;
+        float mix = 0.f;
+    };
+    inline PhotoFocus& photo_focus() {
+        static PhotoFocus focus;
+        return focus;
+    }
+
     /// Random sampler that shuffles indices once and iterates through them
     class RandomSampler {
     public:
@@ -141,6 +154,34 @@ namespace lfs::training {
                     r = gen();
                 }
                 std::swap(indices_[i - 1], indices_[static_cast<size_t>(r % bound)]);
+            }
+
+            {
+                auto& focus = photo_focus();
+                std::lock_guard lock(focus.m);
+                if (focus.mix > 0.f && focus.loss.size() == size_ && size_ > 0) {
+                    double total = 0.0, seen = 0.0;
+                    size_t count = 0;
+                    for (const float v : focus.loss)
+                        if (v > 0.f) { seen += v; ++count; }
+                    const double fill = count ? seen / double(count) : 1.0;
+                    std::vector<double> weight(size_);
+                    for (size_t i = 0; i < size_; ++i) total += weight[i] = focus.loss[i] > 0.f ? focus.loss[i] : fill;
+                    for (size_t i = 0; i < size_; ++i)
+                        weight[i] = (1.0 - focus.mix) / double(size_) + focus.mix * weight[i] / total;
+                    // Systematic resampling: photo i gets floor or ceil of size*weight slots, so
+                    // every photo at or above the mean weight is seen each epoch (i.i.d. draws
+                    // skipped ~1/3 of the photos and cost PSNR on large scenes).
+                    const double u = std::uniform_real_distribution<double>(0.0, 1.0)(gen);
+                    double edge = 0.0;
+                    size_t at = 0;
+                    for (size_t i = 0; i < size_ && at < size_; ++i) {
+                        edge += weight[i] * double(size_);
+                        while (at < size_ && double(at) + u < edge) indices_[at++] = i;
+                    }
+                    while (at < size_) indices_[at++] = size_ - 1;
+                    std::shuffle(indices_.begin(), indices_.end(), gen);
+                }
             }
 
             index_ = 0;

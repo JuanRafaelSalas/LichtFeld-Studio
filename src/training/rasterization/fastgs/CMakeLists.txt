@@ -20,6 +20,7 @@ set(FASTLFS_SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/rasterization/src/backward_preprocess_native_nomip.cu
         ${CMAKE_CURRENT_SOURCE_DIR}/rasterization/src/backward_preprocess_native_mip.cu
         ${CMAKE_CURRENT_SOURCE_DIR}/rasterization/src/pop_scores.cu
+        ${CMAKE_CURRENT_SOURCE_DIR}/rasterization/src/serv.cu
         # optimizer
         ${CMAKE_CURRENT_SOURCE_DIR}/optimizer/src/adam_api.cu
         ${CMAKE_CURRENT_SOURCE_DIR}/optimizer/src/adam_shN_joint.cu

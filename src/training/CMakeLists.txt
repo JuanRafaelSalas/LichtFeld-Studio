@@ -107,6 +107,7 @@ set(TRAINING_NEW_SOURCES
     strategies/strategy_utils.cpp
     strategies/postprocess_compaction.cpp
     strategies/mcmc.cpp
+    strategies/serv.cpp
     strategies/mrnf.cpp
     strategies/mrnf_growth.cpp
     strategies/mrnf_retire.cpp

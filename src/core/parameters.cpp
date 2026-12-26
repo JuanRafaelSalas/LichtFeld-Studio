@@ -1187,7 +1187,7 @@ namespace lfs::core {
             constexpr size_t MAX_ITERATION_VALUE = static_cast<size_t>(std::numeric_limits<int>::max());
 
             if (!is_valid_strategy_name(strategy))
-                return std::format("strategy must be one of mcmc, mrnf, or igs+ (got '{}')", strategy);
+                return std::format("strategy must be one of mcmc, mrnf, serv, or igs+ (got '{}')", strategy);
             if (const auto sets = parse_eval_pixel_sets(eval_mask_report); !sets)
                 return std::format("eval_mask_report must be a comma list of mask, unmasked and inverted ({}: '{}')",
                                    sets.error().user_message(), eval_mask_report);
@@ -1360,7 +1360,7 @@ namespace lfs::core {
                 std::pair{"screen_share_penalty", screen_share_penalty},
             };
             for (const auto& [name, value] : nonnegative_fields) {
-                const bool automatic_mrnf_value = is_mrnf_strategy(strategy) && value == -1.0f &&
+                const bool automatic_mrnf_value = (is_mrnf_strategy(strategy) || strategy == kStrategyServ) && value == -1.0f &&
                                                   (std::string_view{name} == "shs_lr");
                 if (auto error = invalid_nonnegative(value, name);
                     !error.empty() && !automatic_mrnf_value)
@@ -1384,7 +1384,7 @@ namespace lfs::core {
                 std::pair{"lidar_depth_late_floor", lidar_depth_late_floor},
             };
             for (const auto& [name, value] : probability_fields) {
-                const bool automatic_mrnf_value = is_mrnf_strategy(strategy) && value == -1.0f &&
+                const bool automatic_mrnf_value = (is_mrnf_strategy(strategy) || strategy == kStrategyServ) && value == -1.0f &&
                                                   (std::string_view{name} == "grow_fraction");
                 if (auto error = invalid_probability(value, name);
                     !error.empty() && !automatic_mrnf_value)

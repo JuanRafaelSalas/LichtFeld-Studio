@@ -7,6 +7,10 @@
 #include <cstddef>
 #include <cstdint>
 
+namespace lfs::training::serv {
+    struct Step;
+}
+
 namespace fast_lfs::rasterization {
 
     inline constexpr int kSparseReboundSlots = 7;
@@ -141,7 +145,16 @@ namespace fast_lfs::rasterization {
         std::size_t flat_skip_mask_size = 0;
     };
 
+    // Opt-in Serv strategy: with a step set, backward runs Serv's evidence pass and update on the
+    // captured raw gradients instead of an optimizer step.
+    struct ServSettings {
+        const ::lfs::training::serv::Step* step = nullptr; // host only
+        const float* auxiliary = nullptr;
+        const float* depth = nullptr;
+    };
+
     struct FusedAdamSettings {
+        ServSettings serv{};
         bool enabled = false;
         std::uint32_t step_seed = 0u;
         std::uint16_t* lazy_last_step = nullptr;

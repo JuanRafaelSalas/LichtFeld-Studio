@@ -1,3 +1,10 @@
+> ## SERV branch
+> This branch adds **SERV (Signed Evidence Ratio Voting)**, a new splat training strategy (`--strategy serv`).
+> Start with [SERV.md](SERV.md), then see the [results and videos](https://juanrafaelsalas.github.io/serv/) and the
+> [paper](https://github.com/JuanRafaelSalas/serv/blob/main/paper/serv.pdf).
+> Nobody has benchmarked this public port yet: be the first. Share results as
+> [issues](https://github.com/JuanRafaelSalas/serv/issues), and send pull requests against the `serv` branch.
+
 <div align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="src/visualizer/gui/assets/logo/lichtfeld-logo-white.svg">
   <img src="src/visualizer/gui/assets/logo/lichtfeld-logo.svg" alt="LichtFeld Studio" height="60">

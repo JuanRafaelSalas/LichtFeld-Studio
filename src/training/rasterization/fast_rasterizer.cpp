@@ -5,6 +5,7 @@
 #include "fast_rasterizer.hpp"
 #include "core/camera_distortion_layout.hpp"
 #include "core/crash_handler.hpp"
+#include "core/cuda_error.hpp"
 #include "core/distortion_model.hpp"
 #include "core/logger.hpp"
 #include "core/native_fs.hpp"
@@ -1338,7 +1339,9 @@ namespace lfs::training {
         const int n_primitives = checked_dim_to_int(ctx.means.shape()[0], "n_primitives");
         const auto densification_rows = gaussian_model.densification_rows(static_cast<size_t>(n_primitives));
         const bool update_densification_info = densification_rows.error != nullptr;
-        const bool use_pixel_error_densification = update_densification_info &&
+        // Serv takes the same per-pixel input for its late photo observation.
+        const bool serv = densification_type == DensificationType::Serv;
+        const bool use_pixel_error_densification = (update_densification_info || serv) &&
                                                    pixel_error_map.is_valid() &&
                                                    pixel_error_map.numel() > 0;
 
@@ -1368,7 +1371,10 @@ namespace lfs::training {
         std::array<core::Tensor*, 6> captured_gradients{};
         size_t captured_count = 0;
         const cudaStream_t backward_stream = ctx.forward_ctx.stream;
-        const bool deferred = defer_optimizer_step || ctx.temporal.has_value();
+        if (serv && (defer_optimizer_step || ctx.temporal || !fused_extra_gradients.serv_step.state))
+            throw std::runtime_error("SERV needs its own step binding and a static, non-deferred step");
+        // Serv reads raw gradients and updates the splats itself.
+        const bool deferred = defer_optimizer_step || ctx.temporal.has_value() || serv;
         if (ctx.temporal && !ctx.temporal->gradient.is_valid())
             throw std::invalid_argument("FastGS temporal backward requires a motion gradient");
         TemporalRasterTensors local_deformed_grad;
@@ -1386,6 +1392,12 @@ namespace lfs::training {
         auto fused_adam = make_fastgs_fused_adam_settings(optimizer_fused, fused_extra_gradients);
         fused_adam.sky_mask_x_offset = ctx.tile_x_offset;
         fused_adam.sky_mask_y_offset = ctx.tile_y_offset;
+        if (serv) {
+            // The captured gradients must be the pure loss gradients.
+            fused_adam.scale_reg_weight = fused_adam.erank_reg_weight = 0.0f;
+            fused_adam.dc_reg_weight = fused_adam.sh_rest_reg_weight = 0.0f;
+            fused_adam.vis_opacity_entropy_reg_weight = fused_adam.sky_nullspace_reg_weight = 0.0f;
+        }
         if (deferred) {
             auto capture = [&](auto& param, const core::Tensor& value, int attributes, core::Tensor& grad) {
                 captured_gradients[captured_count++] = &grad;
@@ -1427,8 +1439,17 @@ namespace lfs::training {
                 fused_adam.shN.n_primitives = n_primitives;
             }
             fused_adam.enabled = true;
-            for (size_t i = 0; i < captured_count; ++i)
+            for (size_t i = 0; i < captured_count; ++i) {
                 captured_gradients[i]->sync_to_stream(backward_stream);
+                if (serv) // capture accumulates; Serv consumes one view at a time
+                    LFS_CUDA_CHECK(cudaMemsetAsync(captured_gradients[i]->ptr<float>(), 0,
+                                                   captured_gradients[i]->numel() * sizeof(float), backward_stream));
+            }
+        }
+        if (serv) {
+            fused_adam.serv.step = &fused_extra_gradients.serv_step;
+            fused_adam.serv.auxiliary = use_pixel_error_densification ? error_map_2d.ptr<float>() : nullptr;
+            fused_adam.serv.depth = ctx.depth.is_valid() ? ctx.depth.ptr<float>() : nullptr;
         }
         if (!fused_adam.enabled) {
             throw std::runtime_error("FastGS fused Adam state is not available");

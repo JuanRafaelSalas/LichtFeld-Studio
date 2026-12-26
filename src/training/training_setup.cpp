@@ -2485,6 +2485,14 @@ namespace lfs::training {
                 ? params.dataset.project_file()
                 : destination,
             {}, std::move(source_path));
+        // Serv is an export-only experiment. The project format has no chapters
+        // for its row votes. Do not pretend they are resumable Adam moments.
+        if (params.optimization.strategy == lfs::core::param::kStrategyServ &&
+            !params.export_formats.empty() && params.save_project_at_iteration.empty()) {
+            trainer.set_trainer_project_save_policy({false, false, false});
+            LOG_INFO("SERV: exporting final splats without a resumable .licht project");
+            return;
+        }
         trainer.set_trainer_project_save_policy({
             .on_completion = true,
             .on_stop_or_error = true,

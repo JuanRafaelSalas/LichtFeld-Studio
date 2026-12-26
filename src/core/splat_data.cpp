@@ -3076,6 +3076,7 @@ namespace lfs::core {
                 return failure(lfs::ErrorCode::InvalidArgument, "Invalid point cloud seed cohorts", LFS_SOURCE_SITE_CURRENT());
             // Temporal seed scales are computed within each capture cohort.
             const bool use_mrnf_seed_scaling =
+                params.optimization.strategy == lfs::core::param::kStrategyServ ||
                 cohort_ends.empty() && param::is_mrnf_strategy(params.optimization.strategy);
             const auto initial_neighbor_distances = [&](const Tensor& rows) {
                 if (cohort_ends.empty())

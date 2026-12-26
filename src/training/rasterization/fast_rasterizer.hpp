@@ -13,6 +13,7 @@
 #include "optimizer/adam_optimizer.hpp"
 #include "optimizer/render_output.hpp"
 #include <array>
+#include <serv_types.h>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -158,6 +159,8 @@ namespace lfs::training {
     };
 
     struct FastGSFusedExtraGradients {
+        // DensificationType::Serv only: the strategy's binding for this step.
+        serv::Step serv_step{};
         float scale_reg_weight = 0.0f;
         bool scale_reg_log = false;
         float scale_reg_normalizer = 1.0f;

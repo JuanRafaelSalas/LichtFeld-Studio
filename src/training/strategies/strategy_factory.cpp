@@ -7,6 +7,7 @@
 #include "improved_gs_plus.hpp"
 #include "mcmc.hpp"
 #include "mrnf.hpp"
+#include "serv.hpp"
 #include <format>
 #include <mutex>
 
@@ -32,6 +33,11 @@ namespace lfs::training {
         registry_[std::string(core::param::kStrategyMCMC)] = [](core::SplatData& model)
             -> std::expected<std::unique_ptr<IStrategy>, std::string> {
             return std::make_unique<MCMC>(model);
+        };
+
+        registry_[std::string(core::param::kStrategyServ)] = [](core::SplatData& model)
+            -> std::expected<std::unique_ptr<IStrategy>, std::string> {
+            return std::make_unique<Serv>(model);
         };
 
         registry_[std::string(core::param::kStrategyMRNF)] = [](core::SplatData& model)

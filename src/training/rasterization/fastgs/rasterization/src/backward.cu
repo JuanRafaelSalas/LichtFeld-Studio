@@ -4,12 +4,14 @@
 
 #define FASTLFS_BACKWARD_SPLIT_TU
 #define FASTLFS_DEFINE_ZCONC_KERNEL
+#include "serv_api.h"
 #include "backward.h"
 #include "backward_detail.h"
 #include "buffer_utils.h"
 #include "forward.h"
 #include "helper_math.h"
 #include "kernels_backward.cuh"
+#include "serv_probe.cuh"
 #include "rasterization_config.h"
 #include "utils.h"
 #include <algorithm>
@@ -180,6 +182,33 @@ bool fast_lfs::rasterization::backward(
         check_cuda_with_fastgs_status(cudaGetLastError(), "blend_backward", fastgs_status, "blend_backward", static_cast<uint64_t>(n_primitives), n_tiles_u64);
         sync_fastgs_phase_if_requested("blend_backward", fastgs_status, "blend_backward", static_cast<uint64_t>(n_primitives), n_tiles_u64);
 
+        if (fused_adam.serv.step != nullptr) {
+            kernels::backward::serv_probe_cu<<<n_tiles, config::block_size_blend, 0, stream>>>(
+                per_tile_buffers.instance_ranges,
+                (n_tiles >= kMinTileLptTiles) ? per_tile_buffers.tile_order : nullptr,
+                sorted_primitive_indices,
+                contributor_masks,
+                contributor_positions,
+                sorted_indices_are_work_indices ? nullptr : primitive_work_indices,
+                per_primitive_buffers.projected_geometry,
+                per_primitive_buffers.projected_attrs,
+                per_primitive_buffers.depth_planes,
+                grad_image,
+                per_tile_buffers.n_contributions,
+                per_tile_buffers.final_transmittance,
+                fused_adam.serv.depth,
+                fused_adam.serv.auxiliary,
+                fused_adam.serv.step->probe,
+                fastgs_status,
+                static_cast<uint>(n_instances),
+                static_cast<uint>(n_primitives),
+                static_cast<uint>(n_visible),
+                static_cast<uint>(width),
+                static_cast<uint>(height),
+                grid.x);
+            LFS_CUDA_LAUNCH_CHECK(stream, "fastgs.backward.serv_probe");
+        }
+
         if (depth_coherence_active && !zconc_fused && grad_geom_helper != nullptr && alpha != nullptr) {
             static std::once_flag zconc_carveout_once;
             std::call_once(zconc_carveout_once, [] {
@@ -233,6 +262,31 @@ bool fast_lfs::rasterization::backward(
             LFS_CUDA_LAUNCH_CHECK(stream, "fastgs.backward.zconc_backward");
         }
     }
+
+    // Runs after the preprocess kernels have filled the captured gradients (same stream).
+    auto serv_update = [&] {
+        if (fused_adam.serv.step == nullptr || n_visible <= 0 || n_instances <= 0)
+            return;
+        ::lfs::training::serv::observe(
+            *fused_adam.serv.step,
+            {.work = primitive_work_indices,
+             .w2c = w2c,
+             .camera = cam_position,
+             .mean_grad = fused_adam.means.gradient_out,
+             .scale_grad = fused_adam.scaling.gradient_out,
+             .rotation_grad = fused_adam.rotation.gradient_out,
+             .opacity_grad = fused_adam.opacity.gradient_out,
+             .dc_grad = fused_adam.sh0.gradient_out,
+             .n = n_primitives,
+             .visible = n_visible,
+             .sh1 = active_sh_bases == 4,
+             .auxiliary = fused_adam.serv.auxiliary,
+             .lens = lens,
+             .fx = fx,
+             .fy = fy},
+            stream);
+        LFS_CUDA_LAUNCH_CHECK(stream, "fastgs.backward.serv_observe");
+    };
 
     // Backward preprocess over all primitives: visible rows get their backward and
     // Adam step, invisible rows the Adam-only momentum decay. The sparse path splits
@@ -346,6 +400,7 @@ bool fast_lfs::rasterization::backward(
 
             check_cuda_with_fastgs_status(cudaGetLastError(), "preprocess_backward_sparse", fastgs_status, "preprocess_backward", static_cast<uint64_t>(n_primitives), n_tiles_u64);
             sync_fastgs_phase_if_requested("preprocess_backward_sparse", fastgs_status, "preprocess_backward", static_cast<uint64_t>(n_primitives), n_tiles_u64);
+            serv_update();
             return true;
         }
 
@@ -438,6 +493,7 @@ bool fast_lfs::rasterization::backward(
         check_cuda_with_fastgs_status(cudaGetLastError(), "preprocess_backward", fastgs_status, "preprocess_backward", static_cast<uint64_t>(n_primitives), n_tiles_u64);
         sync_fastgs_phase_if_requested("preprocess_backward", fastgs_status, "preprocess_backward", static_cast<uint64_t>(n_primitives), n_tiles_u64);
     }
+    serv_update();
     return false;
 }
 

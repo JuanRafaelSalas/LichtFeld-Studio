@@ -925,6 +925,14 @@ namespace lfs::training {
         [[nodiscard]] bool cropbox_contains_camera(const lfs::core::Camera& camera) const;
         [[nodiscard]] bool morton_reorder_due(int iter) const;
         void maybe_morton_reorder(int iter);
+        // Opt-in (SERV_POPSPA_NORMALS=1): the prior normal loss stays on during POPSpa.
+        [[nodiscard]] static bool popspa_normal_prior_enabled() {
+            static const bool on = [] {
+                const char* v = std::getenv("SERV_POPSPA_NORMALS");
+                return v != nullptr && std::atof(v) > 0.0;
+            }();
+            return on;
+        }
         [[nodiscard]] bool normal_supervision_active(int iter) const {
             return params_.optimization.normal_supervision_active(iter);
         }
@@ -1584,7 +1592,7 @@ namespace lfs::training {
         // small pinned ring and polled on later iterations instead of stalling
         // the pipeline with .item(). NaN/Inf detection lags by at most
         // LOSS_RING * LOSS_SYNC_INTERVAL iterations.
-        static constexpr size_t LOSS_RING = 4;
+        static constexpr size_t LOSS_RING = 16;
         static constexpr int LOSS_SYNC_INTERVAL = 10;
         [[nodiscard]] static bool is_loss_readback_iteration(const int iter) {
             return iter % LOSS_SYNC_INTERVAL == 0 || iter == 1;
@@ -1594,8 +1602,11 @@ namespace lfs::training {
             cudaEvent_t done = nullptr;
             int iter = 0;
             std::optional<core::TemporalFrameSample> temporal;
+            int photo = -1; // SERV_PHOTO_FOCUS: dataset index of the view
             bool in_flight = false;
         };
+        float photo_focus_ = 0.f;
+        std::unordered_map<const lfs::core::Camera*, int> photo_index_;
         std::array<LossReadbackSlot, LOSS_RING> loss_slots_{};
         size_t loss_slot_head_ = 0;
         cudaEvent_t first_training_step_event_ = nullptr;
@@ -1617,7 +1628,7 @@ namespace lfs::training {
                                               const core::param::OptimizationParameters& params, int iteration,
                                               const core::Tensor& mask_regularization_loss = {});
         void submitLossReadback(const lfs::core::Tensor& total_loss, int iter,
-                                const lfs::core::Tensor& region_weight = {});
+                                const lfs::core::Tensor& region_weight = {}, int photo = -1);
         std::expected<void, std::string> harvestLossReadbacks(bool drain, bool in_controller_phase);
 
         int invisible_iteration_streak_ = 0;

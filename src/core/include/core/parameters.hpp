@@ -158,6 +158,7 @@ namespace lfs::core {
             Skysphere   // Learned spherical-harmonics skysphere of the ray direction
         };
 
+        inline constexpr std::string_view kStrategyServ = "serv";
         inline constexpr std::string_view kStrategyMCMC = "mcmc";
         inline constexpr std::string_view kStrategyMRNF = "mrnf";
         inline constexpr std::string_view kStrategyMNRFLegacy = "mnrf";
@@ -220,6 +221,8 @@ namespace lfs::core {
         [[nodiscard]] inline constexpr std::string_view canonical_strategy_name(const std::string_view strategy) noexcept {
             if (strategy == kStrategyMCMC)
                 return kStrategyMCMC;
+            if (strategy == kStrategyServ)
+                return kStrategyServ;
             if (strategy == kStrategyMRNF || strategy == kStrategyMNRFLegacy || strategy == kStrategyLFSLegacy)
                 return kStrategyMRNF;
             if (strategy == kStrategyIGSPlus)

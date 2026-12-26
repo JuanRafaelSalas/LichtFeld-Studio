@@ -13,6 +13,7 @@
 #include "popspa_cameras.hpp"
 #include "rasterization/fast_rasterizer.hpp"
 #include "rasterization/gsplat_rasterizer.hpp"
+#include "strategies/serv.hpp"
 #include "strategies/postprocess_compaction.hpp"
 #include "strategies/strategy_utils.hpp"
 
@@ -311,6 +312,9 @@ namespace lfs::training {
                 if (!indices)
                     return lfs::Status::failure(std::move(indices).error());
                 const size_t old_size = model.size();
+                const bool serv_trace = strategy_->strategy_type() == std::string_view("serv");
+                if (serv_trace) // no-op unless SERV_TRACE (read-only)
+                    static_cast<Serv&>(*strategy_).trace_snapshot(completed_iteration, "pre_prune");
                 {
                     std::unique_lock render_lock(render_mutex_);
                     std::unique_lock<std::mutex> combined_lock;

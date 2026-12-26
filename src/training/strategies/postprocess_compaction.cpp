@@ -4,6 +4,7 @@
 
 #include "postprocess_compaction.hpp"
 
+#include "serv.hpp"
 #include "core/assert.hpp"
 #include "core/cuda_error.hpp"
 #include "istrategy.hpp"
@@ -59,9 +60,12 @@ namespace lfs::training {
                                    std::format("postprocess compaction cannot retain deleted rows (row={})", kept[i]));
                 }
             }
-            auto* adopter = dynamic_cast<ICheckpointStateAdopter*>(&strategy);
-            LFS_ASSERT_MSG(adopter && adopter->has_checkpoint_runtime_state(),
-                           std::format("postprocess compaction requires an initialized transactional strategy (strategy={})", strategy.strategy_type()));
+            const bool is_serv = strategy.strategy_type() == std::string_view("serv");
+            auto* adopter = is_serv ? nullptr : dynamic_cast<ICheckpointStateAdopter*>(&strategy);
+            if (!is_serv) {
+                LFS_ASSERT_MSG(adopter && adopter->has_checkpoint_runtime_state(),
+                               std::format("postprocess compaction requires an initialized transactional strategy (strategy={})", strategy.strategy_type()));
+            }
 
             // q16 rows are encoded straight from the source codes; an fp32
             // copy would take 180 B a kept row at SH3, twice over.
@@ -90,6 +94,24 @@ namespace lfs::training {
             staged_model.set_antialiased(model.is_antialiased());
             staged_model.set_frozen_ranges(model.frozen_ranges());
             remap_frozen_ranges_after_compaction(staged_model, keep_indices, old_size);
+
+            if (is_serv) {
+                if (prepare_state) {
+                    if (auto prepared = prepare_state(staged_model); !prepared)
+                        return prepared;
+                }
+                for (const auto* tensor : {&staged_model.means(), &staged_model.sh0(),
+                                           &staged_model.shN_raw(), &staged_model.scaling_raw(),
+                                           &staged_model.rotation_raw(), &staged_model.opacity_raw()}) {
+                    if (tensor->is_valid())
+                        LFS_CUDA_CHECK(cudaStreamSynchronize(tensor->stream()));
+                }
+                staged_model.set_capacity_ensure(model.release_capacity_ensure());
+                model = std::move(staged_model);
+                static_cast<Serv&>(strategy).trace_compact(keep_indices); // no-op unless SERV_TRACE
+                static_cast<Serv&>(strategy).reset_after_compaction();
+                return {};
+            }
 
             auto staged_result = StrategyFactory::instance().create(strategy.strategy_type(), staged_model);
             if (!staged_result) {
