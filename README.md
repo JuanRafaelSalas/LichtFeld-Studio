@@ -2,7 +2,8 @@
 > This branch adds **SERV (Signed Evidence Ratio Voting)**, a new splat training strategy (`--strategy serv`).
 > Start with [SERV.md](SERV.md), then see the [results and videos](https://juanrafaelsalas.github.io/serv/) and the
 > [paper](https://github.com/JuanRafaelSalas/serv/blob/main/paper/serv.pdf).
-> Nobody has benchmarked this public port yet: be the first. Share results as
+> For what was tried and what failed (useful to point an AI assistant at), see the
+> [development record](https://github.com/JuanRafaelSalas/serv/blob/main/docs/SERV_HISTORY.md). Share results as
 > [issues](https://github.com/JuanRafaelSalas/serv/issues), and send pull requests against the `serv` branch.
 
 <div align="center"><picture>
